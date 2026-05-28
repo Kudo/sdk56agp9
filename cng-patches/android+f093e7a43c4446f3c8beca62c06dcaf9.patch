@@ -1,0 +1,42 @@
+diff --git a/android/app/build.gradle b/android/app/build.gradle
+index 5d62100..2e13b6d 100644
+--- a/android/app/build.gradle
++++ b/android/app/build.gradle
+@@ -1,9 +1,15 @@
+ apply plugin: "com.android.application"
+-apply plugin: "org.jetbrains.kotlin.android"
++if (shouldApplyKotlinAndroidPlugin()) {
++    apply plugin: "org.jetbrains.kotlin.android"
++}
+ apply plugin: "com.facebook.react"
+ 
+ def projectRoot = rootDir.getAbsoluteFile().getParentFile().getAbsolutePath()
+ 
++def shouldApplyKotlinAndroidPlugin() {
++    return com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger() < 9
++}
++
+ /**
+  * This is the configuration block to customize your React Native Android app.
+  * By default you don't need to apply any configuration, just uncomment the lines you need.
+@@ -116,7 +122,7 @@ android {
+             def enableShrinkResources = findProperty('android.enableShrinkResourcesInReleaseBuilds') ?: 'false'
+             shrinkResources enableShrinkResources.toBoolean()
+             minifyEnabled enableMinifyInReleaseBuilds
+-            proguardFiles getDefaultProguardFile("proguard-android.txt"), "proguard-rules.pro"
++            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+             def enablePngCrunchInRelease = findProperty('android.enablePngCrunchInReleaseBuilds') ?: 'true'
+             crunchPngs enablePngCrunchInRelease.toBoolean()
+         }
+diff --git a/android/gradle/wrapper/gradle-wrapper.properties b/android/gradle/wrapper/gradle-wrapper.properties
+index 37f78a6..c61a118 100644
+--- a/android/gradle/wrapper/gradle-wrapper.properties
++++ b/android/gradle/wrapper/gradle-wrapper.properties
+@@ -1,6 +1,6 @@
+ distributionBase=GRADLE_USER_HOME
+ distributionPath=wrapper/dists
+-distributionUrl=https\://services.gradle.org/distributions/gradle-9.3.1-bin.zip
++distributionUrl=https\://services.gradle.org/distributions/gradle-9.4.1-bin.zip
+ networkTimeout=10000
+ validateDistributionUrl=true
+ zipStoreBase=GRADLE_USER_HOME

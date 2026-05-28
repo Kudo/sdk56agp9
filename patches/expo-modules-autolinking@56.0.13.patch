@@ -1,0 +1,346 @@
+diff --git a/android/expo-gradle-plugin/build.gradle.kts b/android/expo-gradle-plugin/build.gradle.kts
+index ced05f1ede41908cee1e353dffd4cbf7c5a51e97..f846825cd7a0d9357e0e508e8acf5c8ade0aecab 100644
+--- a/android/expo-gradle-plugin/build.gradle.kts
++++ b/android/expo-gradle-plugin/build.gradle.kts
+@@ -1,4 +1,4 @@
+ plugins {
+-  kotlin("jvm") version "2.1.20" apply false
++  kotlin("jvm") version "2.2.10" apply false
+   id("java-gradle-plugin")
+ }
+diff --git a/android/expo-gradle-plugin/expo-autolinking-plugin/src/main/kotlin/expo/modules/plugin/ExpoAutolinkingPlugin.kt b/android/expo-gradle-plugin/expo-autolinking-plugin/src/main/kotlin/expo/modules/plugin/ExpoAutolinkingPlugin.kt
+index 702910510628e345070254f09ab8ef97c76ff11d..e8a1dd77fb259e5216f783aea348b89699c03a1f 100644
+--- a/android/expo-gradle-plugin/expo-autolinking-plugin/src/main/kotlin/expo/modules/plugin/ExpoAutolinkingPlugin.kt
++++ b/android/expo-gradle-plugin/expo-autolinking-plugin/src/main/kotlin/expo/modules/plugin/ExpoAutolinkingPlugin.kt
+@@ -1,7 +1,8 @@
+ package expo.modules.plugin
+ 
+ import com.android.build.api.variant.AndroidComponentsExtension
+-import com.android.build.gradle.BaseExtension
++import com.android.build.api.dsl.CommonExtension
++import com.android.build.api.dsl.ProductFlavor
+ import com.android.build.gradle.internal.tasks.factory.dependsOn
+ import expo.modules.plugin.configuration.ExpoModule
+ import expo.modules.plugin.text.Colors
+@@ -11,6 +12,7 @@ import org.gradle.api.Project
+ import org.gradle.api.Task
+ import org.gradle.api.file.Directory
+ import org.gradle.api.file.RegularFile
++import org.gradle.api.NamedDomainObjectContainer
+ import org.gradle.api.provider.Provider
+ import org.gradle.api.tasks.TaskProvider
+ import java.nio.file.Paths
+@@ -19,6 +21,8 @@ const val generatedPackageListNamespace = "expo.modules"
+ const val generatedPackageListFilename = "ExpoModulesPackageList.kt"
+ const val generatedFilesSrcDir = "generated/expo/src/main/java"
+ 
++typealias AndroidExtension = CommonExtension<*, *, *, *, *, *>
++
+ open class ExpoAutolinkingPlugin : Plugin<Project> {
+   override fun apply(project: Project) {
+     val gradleExtension = project.gradle.extensions.findByType(ExpoGradleExtension::class.java)
+@@ -86,13 +90,12 @@ open class ExpoAutolinkingPlugin : Plugin<Project> {
+       .named("preBuild", Task::class.java)
+       .dependsOn(generatePackagesList)
+ 
+-    // Adds the generated file to the source set.
+-    project.extensions.getByType(AndroidComponentsExtension::class.java).finalizeDsl { ext ->
+-      ext
+-        .sourceSets
+-        .getByName("main")
+-        .java
+-        .srcDirs(getPackageListDir(project), getInlineModulesDir(project))
++    // Adds the generated files to AGP's source API.
++    project.extensions.getByType(AndroidComponentsExtension::class.java).apply {
++      onVariants(selector().all()) { variant ->
++        variant.sources.kotlin?.addStaticSourceDirectory(getPackageListDir(project).get().asFile.absolutePath)
++        variant.sources.kotlin?.addStaticSourceDirectory(getInlineModulesDir(project).get().asFile.absolutePath)
++      }
+     }
+   }
+ 
+@@ -130,10 +133,10 @@ open class ExpoAutolinkingPlugin : Plugin<Project> {
+     project: Project,
+     appProject: Project
+   ) {
+-    val appAndroid = appProject.extensions.findByName("android") as? BaseExtension ?: run {
++    val appAndroid = appProject.androidExtension() ?: run {
+       return
+     }
+-    val consumerAndroid = project.extensions.findByName("android") as? BaseExtension ?: run {
++    val consumerAndroid = project.androidExtension() ?: run {
+       return
+     }
+ 
+@@ -143,15 +146,15 @@ open class ExpoAutolinkingPlugin : Plugin<Project> {
+ 
+   private fun syncFlavorDimensions(
+     project: Project,
+-    consumerAndroid: BaseExtension,
+-    appAndroid: BaseExtension
++    consumerAndroid: AndroidExtension,
++    appAndroid: AndroidExtension
+   ): List<String> {
+     val appDimensions = appAndroid
+-      .flavorDimensionList
++      .flavorDimensions
+       .takeIf { it.isNotEmpty() }
+       ?: return emptyList()
+ 
+-    val consumerDimensions = (consumerAndroid.flavorDimensionList).toMutableList()
++    val consumerDimensions = (consumerAndroid.flavorDimensions).toMutableList()
+     val dimensionsAdded = appDimensions.any { dimension ->
+       if (dimension !in consumerDimensions) {
+         consumerDimensions.add(dimension)
+@@ -171,12 +174,13 @@ open class ExpoAutolinkingPlugin : Plugin<Project> {
+ 
+   private fun copyMissingProductFlavors(
+     project: Project,
+-    consumerAndroid: BaseExtension,
+-    appAndroid: BaseExtension,
++    consumerAndroid: AndroidExtension,
++    appAndroid: AndroidExtension,
+     appDimensions: List<String>
+   ) {
+     val appFlavors = appAndroid.productFlavors
+-    val consumerFlavors = consumerAndroid.productFlavors
++    @Suppress("UNCHECKED_CAST")
++    val consumerFlavors = consumerAndroid.productFlavors as NamedDomainObjectContainer<ProductFlavor>
+     val existingFlavorNames = consumerFlavors.map { it.name }.toSet()
+ 
+     appFlavors.forEach { appFlavor ->
+@@ -191,4 +195,9 @@ open class ExpoAutolinkingPlugin : Plugin<Project> {
+       }
+     }
+   }
++
++  @Suppress("UNCHECKED_CAST")
++  private fun Project.androidExtension(): AndroidExtension? {
++    return extensions.findByName("android") as? AndroidExtension
++  }
+ }
+diff --git a/android/expo-gradle-plugin/expo-autolinking-plugin-shared/build.gradle.kts b/android/expo-gradle-plugin/expo-autolinking-plugin-shared/build.gradle.kts
+index 3aca925b1c8f793092ab6c7d71613aee606a5a0b..fd5169c5fd9fdc1050a5521aae0f9cc528f4a597 100644
+--- a/android/expo-gradle-plugin/expo-autolinking-plugin-shared/build.gradle.kts
++++ b/android/expo-gradle-plugin/expo-autolinking-plugin-shared/build.gradle.kts
+@@ -1,9 +1,10 @@
++import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+ import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+ 
+ plugins {
+   kotlin("jvm")
+-  kotlin("plugin.serialization") version "1.9.24"
++  kotlin("plugin.serialization") version "2.2.10"
+ }
+ 
+ repositories {
+@@ -23,8 +24,8 @@ java {
+ }
+ 
+ tasks.withType<KotlinCompile> {
+-  kotlinOptions {
+-    jvmTarget = JavaVersion.VERSION_11.toString()
++  compilerOptions {
++    jvmTarget.set(JvmTarget.JVM_11)
+   }
+ }
+ 
+diff --git a/build/commands/autolinkingOptions.d.ts b/build/commands/autolinkingOptions.d.ts
+index 9fa59897f9574ab21b38f016b88a14fb179ae0ab..7564118d8f2c9d725e2365b7fa73119f35e65c3d 100644
+--- a/build/commands/autolinkingOptions.d.ts
++++ b/build/commands/autolinkingOptions.d.ts
+@@ -47,7 +47,7 @@ export interface AutolinkingCommonArguments {
+     exclude?: string[] | null;
+     platform?: SupportedPlatform | null;
+ }
+-export declare function registerAutolinkingArguments(command: commander.Command): commander.Command;
++export declare function registerAutolinkingArguments(command: commander.Command, includePlatform?: boolean): commander.Command;
+ export interface LinkingOptionsLoader {
+     getCommandRoot(): string;
+     getAppRoot(): Promise<string>;
+diff --git a/build/commands/autolinkingOptions.js b/build/commands/autolinkingOptions.js
+index 5ee081d2de83463cec78589a81f4c35c4922acd0..c99dea3b7090cc0346422e3f0f36d3bf9416c946 100644
+--- a/build/commands/autolinkingOptions.js
++++ b/build/commands/autolinkingOptions.js
+@@ -94,11 +94,12 @@ const parsePackageJsonOptions = (packageJson, appRoot, platform) => {
+     }
+     return outputOptions;
+ };
+-function registerAutolinkingArguments(command) {
+-    return command
+-        .option('-e, --exclude <exclude...>', 'Package names to exclude when looking up for modules.', (value, previous) => (previous ?? []).concat(value))
+-        .option('-p, --platform [platform]', 'The platform that the resulting modules must support. Available options: "apple", "android"', 'apple')
+-        .option(
++function registerAutolinkingArguments(command, includePlatform = true) {
++    command.option('-e, --exclude <exclude...>', 'Package names to exclude when looking up for modules.', (value, previous) => (previous ?? []).concat(value));
++    if (includePlatform) {
++        command.option('-p, --platform [platform]', 'The platform that the resulting modules must support. Available options: "apple", "android"', 'apple');
++    }
++    return command.option(
+     // NOTE(@kitten): For backwards-compatibility, this is still called `project-root`, but it
+     // really is a replacement path for the current working directory. Henceforth called `commandRoot`
+     '--project-root <projectRoot>', 'The path to the root of the project. Defaults to current working directory', process.cwd());
+diff --git a/build/commands/generateModulesProviderCommand.js b/build/commands/generateModulesProviderCommand.js
+index b275bb85baee81b98a4a0b01e97dbb8c968d2899..42e049cb815251a235c685df9cba86e5dd2f549f 100644
+--- a/build/commands/generateModulesProviderCommand.js
++++ b/build/commands/generateModulesProviderCommand.js
+@@ -11,8 +11,9 @@ const generatePackageList_1 = require("../autolinking/generatePackageList");
+ const resolveModules_1 = require("../autolinking/resolveModules");
+ /** Generates a source file listing all packages to link in the runtime */
+ function generateModulesProviderCommand(cli) {
+-    return (0, autolinkingOptions_1.registerAutolinkingArguments)(cli.command('generate-modules-provider [searchPaths...]'))
++    return (0, autolinkingOptions_1.registerAutolinkingArguments)(cli.command('generate-modules-provider [searchPaths...]'), false)
+         .option('-t, --target <path>', 'Path to the target file, where the package list should be written to.')
++        .option('--platform [platform]', 'The platform that the resulting modules must support. Available options: "apple", "android"', 'apple')
+         .option('--entitlement <path>', 'Path to the Apple code signing entitlements file.')
+         .option('-p, --packages <packages...>', 'Names of the packages to include in the generated modules provider.')
+         .option('--app-root <path>', 'Path to the app root directory.')
+diff --git a/build/commands/reactNativeConfigCommand.js b/build/commands/reactNativeConfigCommand.js
+index a942305a5dac9d85965745d92c6ba1c57eca4dd6..2ebcf137857e67aa5310bc2d3cf42d7023aec695 100644
+--- a/build/commands/reactNativeConfigCommand.js
++++ b/build/commands/reactNativeConfigCommand.js
+@@ -5,7 +5,7 @@ const autolinkingOptions_1 = require("./autolinkingOptions");
+ const reactNativeConfig_1 = require("../reactNativeConfig");
+ /** The react-native-config command (like RN CLI linking) */
+ function reactNativeConfigCommand(cli) {
+-    return (0, autolinkingOptions_1.registerAutolinkingArguments)(cli.command('react-native-config [searchPaths...]'))
++    return (0, autolinkingOptions_1.registerAutolinkingArguments)(cli.command('react-native-config [searchPaths...]'), false)
+         .option('-p, --platform [platform]', 'The platform that the resulting modules must support. Available options: "android", "ios"', 'ios')
+         .option('--source-dir <sourceDir>', 'The path to the native source directory')
+         .option('-j, --json', 'Output results in the plain JSON format.', () => true, false)
+diff --git a/build/commands/verifyCommand.js b/build/commands/verifyCommand.js
+index cc47df9b3360ec1ed5e3a45c0aae75eaaaf878ff..b289314577029311124c93bb96b980301a7691ef 100644
+--- a/build/commands/verifyCommand.js
++++ b/build/commands/verifyCommand.js
+@@ -14,7 +14,7 @@ const dependencies_1 = require("../dependencies");
+ const INCLUDE_PACKAGES = ['react-native', 'react-native-tvos'];
+ const AUTOLINKING_PLATFORMS = ['android', 'ios', 'web'];
+ function verifyCommand(cli) {
+-    return (0, autolinkingOptions_1.registerAutolinkingArguments)(cli.command('verify'))
++    return (0, autolinkingOptions_1.registerAutolinkingArguments)(cli.command('verify'), false)
+         .option('-v, --verbose', 'Output all results instead of just warnings.', () => true, false)
+         .option('-j, --json', 'Output results in the plain JSON format.', () => true, false)
+         .option('-p, --platform [platform]', `The platform to validate native modules for. Available options: ${[...AUTOLINKING_PLATFORMS, 'native', 'all'].map((x) => `"${x}"`).join(', ')}`, 'all')
+diff --git a/build/index.js b/build/index.js
+index 1db799b6450a6b43d4d593f34e70ae2fe0ac8139..e312b6b074a0f9bed5bb9b8765329cadd415e99a 100644
+--- a/build/index.js
++++ b/build/index.js
+@@ -12,7 +12,8 @@ const searchCommand_1 = require("./commands/searchCommand");
+ const verifyCommand_1 = require("./commands/verifyCommand");
+ const memoize_1 = require("./memoize");
+ async function main(args) {
+-    const cli = commander_1.default
++    const command = commander_1.default.program ?? commander_1.default;
++    const cli = command
+         .version(require('expo-modules-autolinking/package.json').version)
+         .description('CLI command that searches for native modules to autolink them.');
+     (0, verifyCommand_1.verifyCommand)(cli);
+diff --git a/src/commands/autolinkingOptions.ts b/src/commands/autolinkingOptions.ts
+index e327080b96944758c0390fa25dce8d05630a5b5f..e6add4c32611585b4f80e42040e63e6bbc19e93e 100644
+--- a/src/commands/autolinkingOptions.ts
++++ b/src/commands/autolinkingOptions.ts
+@@ -153,25 +153,26 @@ export interface AutolinkingCommonArguments {
+   platform?: SupportedPlatform | null;
+ }
+ 
+-export function registerAutolinkingArguments(command: commander.Command): commander.Command {
+-  return command
+-    .option<string[] | null>(
+-      '-e, --exclude <exclude...>',
+-      'Package names to exclude when looking up for modules.',
+-      (value, previous) => (previous ?? []).concat(value)
+-    )
+-    .option(
++export function registerAutolinkingArguments(command: commander.Command, includePlatform = true): commander.Command {
++  command.option<string[] | null>(
++    '-e, --exclude <exclude...>',
++    'Package names to exclude when looking up for modules.',
++    (value, previous) => (previous ?? []).concat(value)
++  );
++  if (includePlatform) {
++    command.option(
+       '-p, --platform [platform]',
+       'The platform that the resulting modules must support. Available options: "apple", "android"',
+       'apple'
+-    )
+-    .option(
+-      // NOTE(@kitten): For backwards-compatibility, this is still called `project-root`, but it
+-      // really is a replacement path for the current working directory. Henceforth called `commandRoot`
+-      '--project-root <projectRoot>',
+-      'The path to the root of the project. Defaults to current working directory',
+-      process.cwd()
+     );
++  }
++  return command.option(
++    // NOTE(@kitten): For backwards-compatibility, this is still called `project-root`, but it
++    // really is a replacement path for the current working directory. Henceforth called `commandRoot`
++    '--project-root <projectRoot>',
++    'The path to the root of the project. Defaults to current working directory',
++    process.cwd()
++  );
+ }
+ 
+ interface ArgumentsAutolinkingOptions {
+diff --git a/src/commands/generateModulesProviderCommand.ts b/src/commands/generateModulesProviderCommand.ts
+index 398d517a2e3fd962b6aea94bd36de783c3569c7e..674bbeb6f61193dc7e2ce8dc6dc646f6579cb888 100644
+--- a/src/commands/generateModulesProviderCommand.ts
++++ b/src/commands/generateModulesProviderCommand.ts
+@@ -21,11 +21,16 @@ type PartialPodfileProperties = {
+ 
+ /** Generates a source file listing all packages to link in the runtime */
+ export function generateModulesProviderCommand(cli: commander.CommanderStatic) {
+-  return registerAutolinkingArguments(cli.command('generate-modules-provider [searchPaths...]'))
++  return registerAutolinkingArguments(cli.command('generate-modules-provider [searchPaths...]'), false)
+     .option(
+       '-t, --target <path>',
+       'Path to the target file, where the package list should be written to.'
+     )
++    .option(
++      '--platform [platform]',
++      'The platform that the resulting modules must support. Available options: "apple", "android"',
++      'apple'
++    )
+     .option('--entitlement <path>', 'Path to the Apple code signing entitlements file.')
+     .option(
+       '-p, --packages <packages...>',
+diff --git a/src/commands/reactNativeConfigCommand.ts b/src/commands/reactNativeConfigCommand.ts
+index b456081c4c263fb6d95f9ac16f0add6854f0679d..e6c6eb4bc23bd1c66eb6c8adc12346c89e5dbefe 100644
+--- a/src/commands/reactNativeConfigCommand.ts
++++ b/src/commands/reactNativeConfigCommand.ts
+@@ -11,7 +11,7 @@ interface ReactNativeConfigArguments extends AutolinkingCommonArguments {
+ 
+ /** The react-native-config command (like RN CLI linking) */
+ export function reactNativeConfigCommand(cli: commander.CommanderStatic) {
+-  return registerAutolinkingArguments(cli.command('react-native-config [searchPaths...]'))
++  return registerAutolinkingArguments(cli.command('react-native-config [searchPaths...]'), false)
+     .option(
+       '-p, --platform [platform]',
+       'The platform that the resulting modules must support. Available options: "android", "ios"',
+diff --git a/src/commands/verifyCommand.ts b/src/commands/verifyCommand.ts
+index d133c16af7717286b7f9a0a877b1a99a3b3b00e5..0b25fe1ca0c81aef9ac221968fad22190293f889 100644
+--- a/src/commands/verifyCommand.ts
++++ b/src/commands/verifyCommand.ts
+@@ -25,7 +25,7 @@ interface VerifyArguments extends AutolinkingCommonArguments {
+ }
+ 
+ export function verifyCommand(cli: commander.CommanderStatic) {
+-  return registerAutolinkingArguments(cli.command('verify'))
++  return registerAutolinkingArguments(cli.command('verify'), false)
+     .option('-v, --verbose', 'Output all results instead of just warnings.', () => true, false)
+     .option('-j, --json', 'Output results in the plain JSON format.', () => true, false)
+     .option(
+diff --git a/src/index.ts b/src/index.ts
+index 94265a2d360b8cf801a5ec8445b61a307bb54841..37199fc7c94b71142b6b3081b9ad435a1dc9af5d 100644
+--- a/src/index.ts
++++ b/src/index.ts
+@@ -9,7 +9,8 @@ import { verifyCommand } from './commands/verifyCommand';
+ import { createMemoizer } from './memoize';
+ 
+ async function main(args: string[]) {
+-  const cli = commander
++  const command = (commander as any).program ?? commander;
++  const cli = command
+     .version(require('expo-modules-autolinking/package.json').version)
+     .description('CLI command that searches for native modules to autolink them.');
+ 

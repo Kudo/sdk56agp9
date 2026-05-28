@@ -1,0 +1,61 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index e189e1ca584098ef1bcc075fbd27b583ab3fab82..386055371e61a1bea3320a1e0454381c66ccff1b 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -165,13 +165,17 @@ buildscript {
+     }
+ }
+ 
++def shouldApplyKotlinAndroidPlugin() {
++    return com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger() < 9
++}
++
+ apply plugin: "com.android.library"
+ apply plugin: "maven-publish"
+ apply plugin: "de.undercouch.download"
+ 
+ if (project == rootProject) {
+     apply from: "spotless.gradle"
+-} else {
++} else if (shouldApplyKotlinAndroidPlugin()) {
+     apply plugin: "org.jetbrains.kotlin.android"
+ }
+ 
+@@ -294,7 +298,7 @@ android {
+             }
+         }
+     }
+-    if (project != rootProject) {
++    if (project != rootProject && shouldApplyKotlinAndroidPlugin()) {
+         kotlinOptions {
+             jvmTarget = '17'
+         }
+@@ -388,4 +392,3 @@ afterEvaluate {
+         it.finalizedBy(cleanCMakeCache)
+     }
+ }
+-
+diff --git a/android/fix-prefab.gradle b/android/fix-prefab.gradle
+index fcf502a0ca48e2ece52c68b88ba668946637dbfc..b1fef8a9d461776947faf0275664f70e15b32100 100644
+--- a/android/fix-prefab.gradle
++++ b/android/fix-prefab.gradle
+@@ -30,12 +30,16 @@ afterEvaluate {
+             return
+         }
+ 
+-        def variants = proj.android.hasProperty('applicationVariants') ? proj.android.applicationVariants : proj.android.libraryVariants
++        def variantNames = proj.tasks
++            .matching { candidate -> candidate.name ==~ /^externalNativeBuild(.+)$/ }
++            .collect { externalNativeBuildTask ->
++                def variantName = (externalNativeBuildTask.name =~ /^externalNativeBuild(.+)$/)[0][1]
++                variantName[0].toLowerCase() + variantName.substring(1)
++            }
+         // Touch the prefab_config.json files to ensure that in ExternalNativeJsonGenerator.kt we will re-trigger the prefab CLI to
+         // generate a libnameConfig.cmake file that will contain our native library (.so).
+         // See this condition: https://cs.android.com/android-studio/platform/tools/base/+/mirror-goog-studio-main:build-system/gradle-core/src/main/java/com/android/build/gradle/tasks/ExternalNativeJsonGenerator.kt;l=207-219?q=createPrefabBuildSystemGlue
+-        variants.all { variant ->
+-            def variantName = variant.name
++        variantNames.each { variantName ->
+             abis.each { abi ->
+                 def searchDir = new File(proj.projectDir, ".cxx/${variantName}")
+                 if (!searchDir.exists()) return

@@ -1,0 +1,81 @@
+diff --git a/ReactAndroid/build.gradle.kts b/ReactAndroid/build.gradle.kts
+index bae034dc2a0a40d32e5a338402cc74a03195b309..1bf7b5b18a846c30c156152626be16b3c7ef9117 100644
+--- a/ReactAndroid/build.gradle.kts
++++ b/ReactAndroid/build.gradle.kts
+@@ -18,7 +18,6 @@ plugins {
+   id("com.facebook.react")
+   alias(libs.plugins.android.library)
+   alias(libs.plugins.download)
+-  alias(libs.plugins.kotlin.android)
+   alias(libs.plugins.ktfmt)
+ }
+ 
+@@ -543,15 +542,6 @@ android {
+     targetCompatibility = JavaVersion.VERSION_17
+   }
+ 
+-  kotlin {
+-    compilerOptions {
+-      // Using '-Xjvm-default=all' to generate default java methods for interfaces
+-      freeCompilerArgs = listOf("-Xjvm-default=all")
+-      // Using -PenableWarningsAsErrors=true prop to enable allWarningsAsErrors
+-      allWarningsAsErrors = enableWarningsAsErrors()
+-    }
+-  }
+-
+   defaultConfig {
+     minSdk = libs.versions.minSdk.get().toInt()
+ 
+@@ -748,6 +738,11 @@ if (rootProject.name == "react-native-build-from-source") {
+ kotlin {
+   jvmToolchain(17)
+   explicitApi()
++  compilerOptions {
++    // Using '-Xjvm-default=all' to generate default java methods for interfaces.
++    freeCompilerArgs.add("-Xjvm-default=all")
++    allWarningsAsErrors.set(enableWarningsAsErrors())
++  }
+ }
+ 
+ tasks.withType<Test> { jvmArgs = listOf("-Xshare:off") }
+diff --git a/build.gradle.kts b/build.gradle.kts
+index 2667e535a579f966a018ebfa1b45cbc30a7e965d..90915ba763675b6712581b2f871df81b7c898285 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -14,7 +14,6 @@ plugins {
+   alias(libs.plugins.android.library) apply false
+   alias(libs.plugins.android.application) apply false
+   alias(libs.plugins.download) apply false
+-  alias(libs.plugins.kotlin.android) apply false
+ }
+ 
+ buildscript { dependencies { classpath("com.facebook.react:react-native-gradle-plugin") } }
+diff --git a/gradle/libs.versions.toml b/gradle/libs.versions.toml
+index 2f9c4666495362c8f785d3434f860997995a5966..17f9a50a5dfaa6dd8aa716defa81bc9253dff347 100644
+--- a/gradle/libs.versions.toml
++++ b/gradle/libs.versions.toml
+@@ -6,7 +6,7 @@ compileSdk = "36"
+ buildTools = "36.0.0"
+ ndkVersion = "27.1.12297006"
+ # Dependencies versions
+-agp = "8.12.0"
++agp = "9.2.0"
+ androidx-annotation = "1.6.0"
+ androidx-appcompat = "1.7.0"
+ androidx-autofill = "1.1.0"
+@@ -28,7 +28,7 @@ javax-inject = "1"
+ jsc-android = "2026004.0.1"
+ jsr305 = "3.0.2"
+ junit = "4.13.2"
+-kotlin = "2.1.20"
++kotlin = "2.2.10"
+ ktfmt = "0.22.0"
+ mockito = "3.12.4"
+ mockito-kotlin = "3.2.0"
+@@ -95,6 +95,5 @@ android-library = { id = "com.android.library", version.ref = "agp" }
+ download = { id = "de.undercouch.download", version.ref = "download" }
+ ktfmt = { id = "com.ncorti.ktfmt.gradle", version.ref = "ktfmt" }
+ nexus-publish = { id = "io.github.gradle-nexus.publish-plugin", version.ref = "nexus-publish" }
+-kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
+ binary-compatibility-validator = { id = "org.jetbrains.kotlinx.binary-compatibility-validator", version.ref = "binary-compatibility-validator" }
+ android-test = { id = "com.android.test", version.ref = "agp" }

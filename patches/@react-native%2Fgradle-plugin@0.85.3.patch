@@ -1,0 +1,159 @@
+diff --git a/gradle/libs.versions.toml b/gradle/libs.versions.toml
+index c7502fcefd98854e52776f6a02470bc35b9e9df9..f1885681385c9433e663a507e91c7f1f2f9c37d1 100644
+--- a/gradle/libs.versions.toml
++++ b/gradle/libs.versions.toml
+@@ -1,10 +1,10 @@
+ [versions]
+-agp = "8.12.0"
++agp = "9.2.0"
+ gson = "2.8.9"
+ guava = "31.0.1-jre"
+ javapoet = "1.13.0"
+ junit = "4.13.2"
+-kotlin = "2.1.20"
++kotlin = "2.2.10"
+ assertj = "3.25.1"
+ ktfmt = "0.22.0"
+ 
+diff --git a/gradle/wrapper/gradle-wrapper.properties b/gradle/wrapper/gradle-wrapper.properties
+index 37f78a6af8379e9ac907b8527c9c68807bf42d20..c61a118f7ddb21223f1a2fdd05f6aec1b9863aec 100644
+--- a/gradle/wrapper/gradle-wrapper.properties
++++ b/gradle/wrapper/gradle-wrapper.properties
+@@ -1,6 +1,6 @@
+ distributionBase=GRADLE_USER_HOME
+ distributionPath=wrapper/dists
+-distributionUrl=https\://services.gradle.org/distributions/gradle-9.3.1-bin.zip
++distributionUrl=https\://services.gradle.org/distributions/gradle-9.4.1-bin.zip
+ networkTimeout=10000
+ validateDistributionUrl=true
+ zipStoreBase=GRADLE_USER_HOME
+diff --git a/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/ReactPlugin.kt b/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/ReactPlugin.kt
+index e7859ff6ad0b5334795452a18829ffb8f6d6d91a..78e290c299e2719a6da1dbde8fa49a8c7e83aaa9 100644
+--- a/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/ReactPlugin.kt
++++ b/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/ReactPlugin.kt
+@@ -228,18 +228,19 @@ class ReactPlugin : Plugin<Project> {
+         }
+ 
+     // We update the android configuration to include the generated sources.
+-    // This equivalent to this DSL:
+-    //
+-    // android { sourceSets { main { java { srcDirs += "$generatedSrcDir/java" } } } }
+     if (isLibrary) {
+-      project.extensions.getByType(LibraryAndroidComponentsExtension::class.java).finalizeDsl { ext
+-        ->
+-        ext.sourceSets.getByName("main").java.srcDir(generatedSrcDir.get().dir("java").asFile)
++      project.extensions.getByType(LibraryAndroidComponentsExtension::class.java).apply {
++        onVariants(selector().all()) { variant ->
++          variant.sources.java?.addStaticSourceDirectory(
++              generatedSrcDir.get().dir("java").asFile.absolutePath)
++        }
+       }
+     } else {
+-      project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java).finalizeDsl {
+-          ext ->
+-        ext.sourceSets.getByName("main").java.srcDir(generatedSrcDir.get().dir("java").asFile)
++      project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java).apply {
++        onVariants(selector().all()) { variant ->
++          variant.sources.java?.addStaticSourceDirectory(
++              generatedSrcDir.get().dir("java").asFile.absolutePath)
++        }
+       }
+     }
+ 
+diff --git a/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/utils/AgpConfiguratorUtils.kt b/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/utils/AgpConfiguratorUtils.kt
+index c4a7b359d5427ff3775774a41ff13eee8ac22016..c4a8eedbef97247561b99480b88aabc512fb2655 100644
+--- a/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/utils/AgpConfiguratorUtils.kt
++++ b/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/utils/AgpConfiguratorUtils.kt
+@@ -9,7 +9,7 @@ package com.facebook.react.utils
+ 
+ import com.android.build.api.variant.ApplicationAndroidComponentsExtension
+ import com.android.build.api.variant.LibraryAndroidComponentsExtension
+-import com.android.build.gradle.LibraryExtension
++import com.android.build.api.dsl.LibraryExtension
+ import com.facebook.react.ReactExtension
+ import com.facebook.react.utils.ProjectUtils.isEdgeToEdgeEnabled
+ import com.facebook.react.utils.ProjectUtils.isHermesEnabled
+@@ -80,9 +80,7 @@ internal object AgpConfiguratorUtils {
+   fun configureBuildConfigFieldsForLibraries(appProject: Project) {
+     appProject.rootProject.allprojects { subproject ->
+       subproject.pluginManager.withPlugin("com.android.library") {
+-        subproject.extensions
+-            .getByType(LibraryAndroidComponentsExtension::class.java)
+-            .finalizeDsl { ext -> ext.buildFeatures.buildConfig = true }
++        subproject.extensions.getByType(LibraryExtension::class.java).buildFeatures.buildConfig = true
+       }
+     }
+   }
+@@ -114,25 +112,29 @@ internal object AgpConfiguratorUtils {
+   fun configureNamespaceForLibraries(appProject: Project) {
+     appProject.rootProject.allprojects { subproject ->
+       subproject.pluginManager.withPlugin("com.android.library") {
+-        subproject.extensions
+-            .getByType(LibraryAndroidComponentsExtension::class.java)
+-            .finalizeDsl { ext ->
+-              if (ext.namespace == null) {
+-                val android = subproject.extensions.getByType(LibraryExtension::class.java)
+-                val manifestFile = android.sourceSets.getByName("main").manifest.srcFile
+-
+-                manifestFile
+-                    .takeIf { it.exists() }
+-                    ?.let { file ->
+-                      getPackageNameFromManifest(file)?.let { packageName ->
+-                        ext.namespace = packageName
+-                      }
+-                    }
++        val android = subproject.extensions.getByType(LibraryExtension::class.java)
++        if (android.namespace == null) {
++          val manifestFile = subproject.getMainManifestFile(android)
++
++          manifestFile
++              .takeIf { it.exists() }
++              ?.let { file ->
++                getPackageNameFromManifest(file)?.let { packageName -> android.namespace = packageName }
+               }
+-            }
++        }
+       }
+     }
+   }
++
++  private fun Project.getMainManifestFile(android: LibraryExtension): File {
++    val manifest = android.sourceSets.getByName("main").manifest
++    val configuredManifest =
++        manifest.javaClass.methods
++            .firstOrNull { method -> method.name == "getSrcFile" && method.parameterCount == 0 }
++            ?.invoke(manifest) as? File
++
++    return configuredManifest ?: file("src/main/AndroidManifest.xml")
++  }
+ }
+ 
+ const val DEFAULT_DEV_SERVER_PORT = "8081"
+diff --git a/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/utils/JdkConfiguratorUtils.kt b/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/utils/JdkConfiguratorUtils.kt
+index 151b53eaf6f28809b213cb3d76eddb084174fe6e..f74539d38e7f4d13c5a046707bc38ff7d7d78eb6 100644
+--- a/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/utils/JdkConfiguratorUtils.kt
++++ b/react-native-gradle-plugin/src/main/kotlin/com/facebook/react/utils/JdkConfiguratorUtils.kt
+@@ -53,6 +53,12 @@ internal object JdkConfiguratorUtils {
+           }
+       project.pluginManager.withPlugin("com.android.application", applicationAction)
+       project.pluginManager.withPlugin("com.android.library", libraryAction)
++      project.pluginManager.withPlugin("com.android.application") {
++        project.configureKotlinToolchainIfPresent()
++      }
++      project.pluginManager.withPlugin("com.android.library") {
++        project.configureKotlinToolchainIfPresent()
++      }
+       project.pluginManager.withPlugin("org.jetbrains.kotlin.android") {
+         project.kotlinExtension.jvmToolchain(17)
+       }
+@@ -61,4 +67,10 @@ internal object JdkConfiguratorUtils {
+       }
+     }
+   }
++
++  private fun Project.configureKotlinToolchainIfPresent() {
++    if (extensions.findByName("kotlin") != null) {
++      kotlinExtension.jvmToolchain(17)
++    }
++  }
+ }

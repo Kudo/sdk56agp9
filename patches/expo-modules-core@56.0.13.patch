@@ -1,0 +1,168 @@
+diff --git a/expo-module-gradle-plugin/build.gradle.kts b/expo-module-gradle-plugin/build.gradle.kts
+index 837bb4ff6a6ea984c7f78f90cf131be46d3e92fa..3326f512896a01db285800860c262432d5677789 100644
+--- a/expo-module-gradle-plugin/build.gradle.kts
++++ b/expo-module-gradle-plugin/build.gradle.kts
+@@ -3,7 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
+ 
+ plugins {
+-  kotlin("jvm") version "2.1.20"
++  kotlin("jvm") version "2.2.10"
+   id("java-gradle-plugin")
+ }
+ 
+@@ -29,7 +29,7 @@ val isExpoAutolinkingSettingsPluginAvailable = expoAutolinkingSettingsPlugin ==
+ 
+ dependencies {
+   implementation(gradleApi())
+-  compileOnly("com.android.tools.build:gradle:8.5.0")
++  compileOnly("com.android.tools.build:gradle:9.2.0")
+   implementation("com.facebook.react:react-native-gradle-plugin")
+   implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.3")
+   implementation("io.github.lukmccall.pika:pika-gradle:0.3.2")
+diff --git a/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/ExpoModulesGradlePlugin.kt b/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/ExpoModulesGradlePlugin.kt
+index 9314d8a038c9031f184317ed9093af854b66ec75..210618e3f96f1ad16c5a8432bc47a6b81d68d0f0 100644
+--- a/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/ExpoModulesGradlePlugin.kt
++++ b/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/ExpoModulesGradlePlugin.kt
+@@ -25,6 +25,7 @@ abstract class ExpoModulesGradlePlugin : Plugin<Project> {
+       applyKotlin(kotlinVersion, kspVersion)
+       applyDefaultDependencies()
+       applyDefaultAndroidSdkVersions()
++      configureBuiltInKotlinSourceSets()
+ 
+       extensions.getByType(AndroidComponentsExtension::class.java).finalizeDsl {
+         configurePika(shouldBeEnabled = expoModuleExtension.enableCompileTimeOptimization)
+diff --git a/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/ProjectConfiguration.kt b/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/ProjectConfiguration.kt
+index cfc300c21ed142f0f25813a9f349f5068e72c991..72796e146e3eea04ff93ec02e724d04e27d231ea 100644
+--- a/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/ProjectConfiguration.kt
++++ b/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/ProjectConfiguration.kt
+@@ -2,7 +2,9 @@
+ 
+ package expo.modules.plugin
+ 
+-import com.android.build.gradle.LibraryExtension
++import com.android.build.api.AndroidPluginVersion
++import com.android.build.api.dsl.LibraryExtension
++import com.android.build.api.variant.AndroidComponentsExtension
+ import expo.modules.plugin.android.PublicationInfo
+ import expo.modules.plugin.android.applyLinterOptions
+ import expo.modules.plugin.android.applyPublishingVariant
+@@ -23,7 +25,7 @@ internal fun Project.applyDefaultPlugins() {
+   if (!plugins.hasPlugin("com.android.library")) {
+     plugins.apply("com.android.library")
+   }
+-  if (!plugins.hasPlugin("kotlin-android")) {
++  if (extensions.findByName("kotlin") == null && !plugins.hasPlugin("kotlin-android")) {
+     plugins.apply("kotlin-android")
+   }
+   if (!plugins.hasPlugin("maven-publish")) {
+@@ -80,6 +82,35 @@ internal fun Project.applyDefaultAndroidSdkVersions() {
+   }
+ }
+ 
++internal fun Project.configureBuiltInKotlinSourceSets() {
++  if (AndroidPluginVersion.getCurrent().major < 9) {
++    return
++  }
++
++  val androidComponents = extensions.getByType(AndroidComponentsExtension::class.java)
++  androidComponents.onVariants(androidComponents.selector().all()) { variant ->
++    val sourceSetNames = buildSet {
++      add("main")
++      add(variant.name)
++      variant.buildType?.let(::add)
++      variant.flavorName?.takeIf { it.isNotEmpty() }?.let(::add)
++      variant.productFlavors.forEach { (_, flavorName) -> add(flavorName) }
++    }
++
++    androidLibraryExtension().sourceSets
++      .filter { sourceSet -> sourceSet.name in sourceSetNames }
++      .flatMap { sourceSet -> sourceSet.java.directories }
++      .map { sourceDir -> file(sourceDir) }
++      .filter { sourceDir ->
++        sourceDir.exists() && sourceDir.walkTopDown().any { file -> file.isFile && file.extension == "kt" }
++      }
++      .distinctBy { sourceDir -> sourceDir.absolutePath }
++      .forEach { sourceDir ->
++        variant.sources.kotlin?.addStaticSourceDirectory(sourceDir.absolutePath)
++      }
++  }
++}
++
+ /**
+  * Applies the necessary configuration for publishing to the local Maven repository.
+  * It need to be called when DSL is finalized.
+@@ -97,7 +128,12 @@ internal fun Project.applyPublishing(expoModulesExtension: ExpoModuleExtension)
+     .applyPublishingVariant()
+ 
+   afterEvaluate {
+-    val publicationInfo = PublicationInfo(this)
++    val releaseComponent = components.findByName("release") ?: run {
++      createEmptyExpoPublishTask()
++      createEmptyExpoPublishToMavenLocalTask()
++      return@afterEvaluate
++    }
++    val publicationInfo = PublicationInfo(this, releaseComponent)
+ 
+     publishingExtension()
+       .publications
+diff --git a/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/android/AndroidLibraryExtension.kt b/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/android/AndroidLibraryExtension.kt
+index 9bfae8d7961d6f63c1b17c1b0d4f01557e15a424..4df6ca4df3cd6883665a32b5d6fe3787dc3d0f61 100644
+--- a/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/android/AndroidLibraryExtension.kt
++++ b/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/android/AndroidLibraryExtension.kt
+@@ -1,22 +1,21 @@
+ package expo.modules.plugin.android
+ 
+-import com.android.build.gradle.LibraryExtension
++import com.android.build.api.dsl.LibraryExtension
+ 
+ internal fun LibraryExtension.applySDKVersions(compileSdk: Int, minSdk: Int, targetSdk: Int) {
+   this.compileSdk = compileSdk
+   defaultConfig {
+     this@defaultConfig.minSdk = minSdk
+-    this@defaultConfig.targetSdk = targetSdk
+   }
+ }
+ 
+ internal fun LibraryExtension.applyLinterOptions() {
+-  lintOptions.isAbortOnError = false
++  lint.abortOnError = false
+ }
+ 
+ internal fun LibraryExtension.applyPublishingVariant() {
+-  publishing { publishing ->
+-    publishing.singleVariant("release") {
++  publishing {
++    singleVariant("release") {
+       withSourcesJar()
+     }
+   }
+diff --git a/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/android/MavenPublicationExtension.kt b/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/android/MavenPublicationExtension.kt
+index f0ce04eab977193df13557d70833170f736b701b..65f8494966f72472529e86a63b788d5bd6fc22ca 100644
+--- a/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/android/MavenPublicationExtension.kt
++++ b/expo-module-gradle-plugin/src/main/kotlin/expo/modules/plugin/android/MavenPublicationExtension.kt
+@@ -41,8 +41,22 @@ internal data class PublicationInfo(
+     artifactId = requireNotNull(project.androidLibraryExtension().namespace) {
+       "'android.namespace' is not defined"
+     },
+-    version = requireNotNull(project.androidLibraryExtension().defaultConfig.versionName) {
+-      "'android.defaultConfig.versionName' is not defined"
++    version = project.version.toString().takeIf { it != Project.DEFAULT_VERSION } ?: error {
++      "'project.version' is not defined"
++    },
++  )
++
++  constructor(
++    project: Project,
++    component: SoftwareComponent,
++  ) : this(
++    components = component,
++    groupId = project.group.toString(),
++    artifactId = requireNotNull(project.androidLibraryExtension().namespace) {
++      "'android.namespace' is not defined"
++    },
++    version = project.version.toString().takeIf { it != Project.DEFAULT_VERSION } ?: error {
++      "'project.version' is not defined"
+     },
+   )
+ 

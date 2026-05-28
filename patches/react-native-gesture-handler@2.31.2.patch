@@ -1,0 +1,58 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index 6348d17da8169193477781fd65a4b4532d3f8798..bcbc7ff15314d1913127ce4097526748b4bfb5bf 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -16,6 +16,10 @@ buildscript {
+     }
+ }
+ 
++def shouldApplyKotlinAndroidPlugin() {
++    return com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger() < 9
++}
++
+ def isNewArchitectureEnabled() {
+     // To opt-in for the New Architecture, you can either:
+     // - Set `newArchEnabled` to true inside the `gradle.properties` file
+@@ -62,7 +66,9 @@ if (isNewArchitectureEnabled()) {
+ }
+ 
+ apply plugin: 'com.android.library'
+-apply plugin: 'kotlin-android'
++if (shouldApplyKotlinAndroidPlugin()) {
++    apply plugin: 'kotlin-android'
++}
+ 
+ if (project == rootProject) {
+     apply from: "spotless.gradle"
+@@ -228,6 +234,31 @@ android {
+     }
+ }
+ 
++if (!shouldApplyKotlinAndroidPlugin()) {
++    androidComponents {
++        onVariants(selector().all()) { variant ->
++            if (shouldUseCommonInterfaceFromReanimated()) {
++                variant.sources.kotlin?.addStaticSourceDirectory(file("reanimated/src/main/java").absolutePath)
++            } else {
++                variant.sources.kotlin?.addStaticSourceDirectory(file("noreanimated/src/main/java").absolutePath)
++            }
++
++            if (shouldUseCommonInterfaceFromRNSVG()) {
++                variant.sources.kotlin?.addStaticSourceDirectory(file("svg/src/main/java").absolutePath)
++            } else {
++                variant.sources.kotlin?.addStaticSourceDirectory(file("nosvg/src/main/java").absolutePath)
++            }
++
++            if (isNewArchitectureEnabled()) {
++                variant.sources.kotlin?.addStaticSourceDirectory(file("fabric/src/main/java").absolutePath)
++                variant.sources.java?.addStaticSourceDirectory(layout.buildDirectory.dir("generated/source/codegen/java").get().asFile.absolutePath)
++            } else {
++                variant.sources.kotlin?.addStaticSourceDirectory(file("paper/src/main/java").absolutePath)
++            }
++        }
++    }
++}
++
+ def kotlin_version = safeExtGet('kotlinVersion', project.properties['RNGH_kotlinVersion'])
+ 
+ dependencies {

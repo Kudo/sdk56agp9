@@ -1,0 +1,45 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index f324b9a9f3c3b3cf28eaac7fa09471592212bf3f..0a1bbd3f4365560d7f3525c2fb6b9988d61df439 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -18,6 +18,9 @@ if (project == rootProject) {
+     return
+ }
+ 
++def shouldApplyKotlinAndroidPlugin() {
++    return com.android.Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger() < 9
++}
+ 
+ def getExtOrDefault(name, defaultValue) {
+     return rootProject.ext.has(name) ? rootProject.ext.get(name) : defaultValue
+@@ -32,7 +35,9 @@ def isNewArchitectureEnabled() {
+ }
+ 
+ apply plugin: 'com.android.library'
+-apply plugin: 'kotlin-android'
++if (shouldApplyKotlinAndroidPlugin()) {
++    apply plugin: 'kotlin-android'
++}
+ 
+ if (isNewArchitectureEnabled()) {
+     apply plugin: "com.facebook.react"
+@@ -97,6 +102,19 @@ android {
+     }
+ }
+ 
++if (!shouldApplyKotlinAndroidPlugin()) {
++    androidComponents {
++        onVariants(selector().all()) { variant ->
++            if (isNewArchitectureEnabled()) {
++                variant.sources.kotlin?.addStaticSourceDirectory(file("src/fabric/java").absolutePath)
++                variant.sources.java?.addStaticSourceDirectory(layout.buildDirectory.dir("generated/source/codegen/java").get().asFile.absolutePath)
++            } else {
++                variant.sources.kotlin?.addStaticSourceDirectory(file("src/paper/java").absolutePath)
++            }
++        }
++    }
++}
++
+ def reactNativeArchitectures() {
+     def value = project.getProperties().get("reactNativeArchitectures")
+     return value ? value.split(",") : [

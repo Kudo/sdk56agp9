@@ -1,0 +1,42 @@
+diff --git a/android/build.gradle b/android/build.gradle
+index d3ede154b449bcc47e71081f4e6d56555d3e0ea2..e932e4794dc4f0847e05021809352f65c0ed3aba 100644
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -30,6 +30,10 @@ def isRunningInContextOfScreensRepo() {
+     return project == rootProject
+ }
+ 
++def shouldApplyKotlinAndroidPlugin() {
++    return Version.ANDROID_GRADLE_PLUGIN_VERSION.tokenize('.')[0].toInteger() < 9
++}
++
+ def areDebugLogsEnabled() {
+     return project.hasProperty("rnsDebugLogsEnabled") && project.rnsDebugLogsEnabled == "true"
+ }
+@@ -86,7 +90,9 @@ if (isRunningInContextOfScreensRepo()) {
+     apply plugin: "com.facebook.react"
+ }
+ apply plugin: 'com.android.library'
+-apply plugin: 'kotlin-android'
++if (shouldApplyKotlinAndroidPlugin()) {
++    apply plugin: 'kotlin-android'
++}
+ 
+ def reactNativeArchitectures() {
+     def value = project.getProperties().get("reactNativeArchitectures")
+@@ -190,6 +196,15 @@ android {
+     }
+ }
+ 
++if (!shouldApplyKotlinAndroidPlugin()) {
++    androidComponents {
++        onVariants(selector().all()) { variant ->
++            variant.sources.kotlin?.addStaticSourceDirectory(file("src/fabric/java").absolutePath)
++            variant.sources.java?.addStaticSourceDirectory(layout.buildDirectory.dir("generated/source/codegen/java").get().asFile.absolutePath)
++        }
++    }
++}
++
+ repositories {
+     maven {
+         url "${reactNativeRootDir}/android"
